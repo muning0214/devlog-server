@@ -79,6 +79,10 @@ public class JwtInterceptor implements HandlerInterceptor {
             throw BusinessException.forbidden("账号已被禁用，请联系管理员");
         }
 
+        if (request.getRequestURI().startsWith("/api/author/")
+                && !"ADMIN".equals(user.getRole()) && !"AUTHOR".equals(user.getRole())) {
+            throw BusinessException.forbidden("此操作需要作者权限");
+        }
         CurrentUser.set(new CurrentUser.Principal(
                 user.getId(),
                 user.getEmail(),

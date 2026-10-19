@@ -43,6 +43,10 @@ public class Article {
     /** 封面对象路径（不是完整 URL） */
     private String coverPath;
 
+    private Long categoryId;
+
+    private Boolean allowComments;
+
     /** draft / published */
     private String status;
 
@@ -77,6 +81,15 @@ public class Article {
     /** 作者显示名 */
     @TableField(exist = false)
     private String authorName;
+
+    @TableField(exist = false)
+    private String categoryName;
+
+    @TableField(exist = false)
+    private String categorySlug;
+
+    @TableField(exist = false)
+    private Long commentCount;
 
     /**
      * 附件在接口层的形状。

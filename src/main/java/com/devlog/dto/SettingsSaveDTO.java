@@ -26,5 +26,12 @@ public record SettingsSaveDTO(
         String email,
 
         @Size(max = 255, message = "GitHub 地址过长")
-        String github) {
+        String github,
+        @Size(max = 500) String avatarPath,
+        @Size(max = 120) String heroTitle,
+        @Size(max = 300) String heroSubtitle,
+        @Size(max = 500) String heroImage,
+        @Size(max = 500) String announcement,
+        @Size(max = 300) String footerText,
+        @Size(max = 80) String icp) {
 }

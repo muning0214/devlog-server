@@ -15,13 +15,14 @@ import java.util.List;
  * 站点配置服务（单行表）。
  *
  * <p>GET 是公开的：关于页、页头页脚都要读它，而这些页面匿名访客也能看。
- * PUT 需要登录，且只允许最初创建这一行的账号修改，避免多账号互相覆盖。
+ * PUT 需要站点管理员权限。
  */
 @Service
 @RequiredArgsConstructor
 public class SettingsService {
 
     private final SiteSettingsMapper settingsMapper;
+    private final StorageService storage;
 
     /** 可能返回 null：数据库里还没有配置行时，前端用内置默认值兜底 */
     public SiteSettings get() {
@@ -32,7 +33,10 @@ public class SettingsService {
 
     @Transactional(rollbackFor = Exception.class)
     public SiteSettings save(SettingsSaveDTO dto, Long userId) {
+        CommunityService.requireAdmin();
         SiteSettings current = get();
+        storage.validateReference(dto.avatarPath(),userId,current == null ? null : current.getAvatarPath());
+        storage.validateReference(dto.heroImage(),userId,current == null ? null : current.getHeroImage());
 
         if (current == null) {
             SiteSettings created = new SiteSettings();
@@ -40,13 +44,6 @@ public class SettingsService {
             apply(created, dto);
             settingsMapper.insert(created);
             return created;
-        }
-
-        boolean manageable = current.getUserId() == null
-                || current.getUserId() == 0L
-                || current.getUserId().equals(userId);
-        if (!manageable) {
-            throw BusinessException.forbidden("站点配置由其他账号维护，你没有修改权限");
         }
 
         apply(current, dto);
@@ -76,7 +73,14 @@ public class SettingsService {
             target.setEmail(dto.email().trim());
         }
         if (dto.github() != null) {
-            target.setGithub(dto.github().trim());
+            target.setGithub(CommunityService.httpUrl(dto.github(),true));
         }
+        if (dto.avatarPath() != null) target.setAvatarPath(dto.avatarPath().trim());
+        if (dto.heroTitle() != null) target.setHeroTitle(dto.heroTitle().trim());
+        if (dto.heroSubtitle() != null) target.setHeroSubtitle(dto.heroSubtitle().trim());
+        if (dto.heroImage() != null) target.setHeroImage(dto.heroImage().trim());
+        if (dto.announcement() != null) target.setAnnouncement(dto.announcement().trim());
+        if (dto.footerText() != null) target.setFooterText(dto.footerText().trim());
+        if (dto.icp() != null) target.setIcp(dto.icp().trim());
     }
 }

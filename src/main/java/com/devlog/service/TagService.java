@@ -2,6 +2,7 @@ package com.devlog.service;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.devlog.common.exception.BusinessException;
+import com.devlog.common.jwt.CurrentUser;
 import com.devlog.common.util.TextUtils;
 import com.devlog.dto.TagSaveDTO;
 import com.devlog.entity.ArticleTag;
@@ -130,6 +131,9 @@ public class TagService {
         Tag tag = requireOwned(id, userId);
         // 先清关联，否则标签统计里会残留一个 0 篇的条目
         articleTagMapper.delete(Wrappers.<ArticleTag>lambdaQuery().eq(ArticleTag::getTagId, id));
+        String suffix = "-deleted-" + id;
+        tag.setSlug(tag.getSlug().substring(0, Math.min(tag.getSlug().length(), 60 - suffix.length())) + suffix);
+        tagMapper.updateById(tag);
         tagMapper.deleteById(tag.getId());
     }
 
@@ -139,7 +143,7 @@ public class TagService {
             throw BusinessException.notFound("标签不存在");
         }
         // userId == 0 表示系统预置标签，允许任何登录用户维护
-        boolean manageable = tag.getUserId() == null
+        boolean manageable = "ADMIN".equals(CurrentUser.require().role()) || tag.getUserId() == null
                 || tag.getUserId() == 0L
                 || tag.getUserId().equals(userId);
         if (!manageable) {

@@ -43,7 +43,7 @@ public class FileController {
         if (path == null || path.isBlank()) {
             throw BusinessException.badRequest("缺少要删除的文件路径");
         }
-        storageService.delete(path);
+        storageService.deleteOwned(path);
         return Result.ok("已删除", null);
     }
 }

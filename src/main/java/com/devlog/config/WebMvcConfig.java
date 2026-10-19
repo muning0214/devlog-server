@@ -34,6 +34,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
         // 而「列出/绑定/解绑登录方式」操作的是当前账号，必须走鉴权。
         registry.addInterceptor(jwtInterceptor)
                 .addPathPatterns("/api/author/**")
+                .addPathPatterns("/api/member/**")
                 .addPathPatterns("/api/auth/me")
                 .addPathPatterns("/api/auth/password")
                 .addPathPatterns("/api/auth/identities")

@@ -82,7 +82,7 @@ public class AuthService {
         user.setEmail(email);
         user.setPassword(BCrypt.hashpw(dto.password()));
         user.setNickname(defaultNickname(dto, email));
-        user.setRole("AUTHOR");
+        user.setRole("READER");
         user.setStatus(1);
         try {
             userMapper.insert(user);
@@ -266,6 +266,9 @@ public class AuthService {
     }
 
     private User createGithubUser(GithubAuth auth, String verifiedEmail) {
+        if (!properties.site().allowRegistrationOrDefault()) {
+            throw BusinessException.forbidden("当前站点未开放注册");
+        }
         User user = new User();
         // email 列是 NOT NULL + 唯一。GitHub 用户可能没开放邮箱，
         // 这时用 GitHub 官方的 noreply 地址兜底 —— 它稳定、全局唯一，
@@ -275,7 +278,7 @@ public class AuthService {
                 : verifiedEmail);
         user.setPassword(null);
         user.setNickname(truncate(nicknameOf(auth.user()), 60));
-        user.setRole("AUTHOR");
+        user.setRole("READER");
         user.setStatus(1);
         try {
             userMapper.insert(user);

@@ -19,6 +19,8 @@ public class ArticleQuery {
     /** 标签 slug */
     private String tag;
 
+    private String category;
+
     /** draft / published；为空表示不过滤（仅作者视角使用） */
     private String status;
 

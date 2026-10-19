@@ -3,6 +3,16 @@ package com.devlog.service;
 import com.devlog.common.exception.BusinessException;
 import com.devlog.config.DevLogProperties;
 import com.devlog.vo.UploadVO;
+import com.devlog.entity.MediaAsset;
+import com.devlog.mapper.MediaAssetMapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.devlog.common.jwt.CurrentUser;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -62,9 +72,16 @@ public class StorageService {
 
     private final DevLogProperties properties;
     private final Path root;
+    private final MediaAssetMapper mediaMapper;
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate cleanupTransaction;
 
-    public StorageService(DevLogProperties properties) throws IOException {
+    public StorageService(DevLogProperties properties, MediaAssetMapper mediaMapper, JdbcTemplate jdbc, PlatformTransactionManager transactionManager) throws IOException {
         this.properties = properties;
+        this.mediaMapper = mediaMapper;
+        this.jdbc = jdbc;
+        this.cleanupTransaction = new TransactionTemplate(transactionManager);
+        this.cleanupTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.root = Paths.get(properties.upload().dirOrDefault()).toAbsolutePath().normalize();
         Files.createDirectories(root);
         log.info("上传目录已就绪: {}", root);
@@ -125,7 +142,60 @@ public class StorageService {
             throw new BusinessException(500, "文件保存失败，请稍后重试");
         }
 
-        return new UploadVO(originalName, relative, publicUrl(relative), file.getSize(), file.getContentType());
+        MediaAsset asset = new MediaAsset();
+        asset.setUserId(CurrentUser.requireId()); asset.setPath(relative); asset.setOriginalName(originalName);
+        asset.setSizeBytes(file.getSize()); asset.setMime(contentType.length() > 120 ? "application/octet-stream" : contentType);
+        try { mediaMapper.insert(asset); }
+        catch (RuntimeException e) {
+            try { Files.deleteIfExists(target); } catch (IOException ignored) {}
+            throw e;
+        }
+        return new UploadVO(originalName, relative, publicUrl(relative), file.getSize(), asset.getMime());
+    }
+
+    public void validateReference(String path, Long userId, String previous) {
+        if (path == null || path.isBlank() || path.equals(previous)) return;
+        MediaAsset asset = mediaMapper.selectOne(Wrappers.<MediaAsset>lambdaQuery().eq(MediaAsset::getPath,path));
+        if (asset == null || !userId.equals(asset.getUserId())) {
+            throw BusinessException.forbidden("请使用当前账号上传的文件");
+        }
+    }
+
+    private boolean referenced(String path) {
+        Long count = jdbc.queryForObject("""
+            SELECT
+            (SELECT COUNT(*) FROM articles WHERE deleted=0 AND (cover_path=? OR LOCATE(?,content)>0)) +
+            (SELECT COUNT(*) FROM article_attachments x JOIN articles a ON a.id=x.article_id WHERE a.deleted=0 AND x.path=?) +
+            (SELECT COUNT(*) FROM site_settings WHERE avatar_path=? OR hero_image=?) +
+            (SELECT COUNT(*) FROM moments WHERE image_path=?)
+            """, Long.class, path, publicUrl(path), path, path, path, path);
+        return count != null && count > 0;
+    }
+
+    public void deleteOwned(String path) {
+        MediaAsset asset = mediaMapper.selectOne(Wrappers.<MediaAsset>lambdaQuery().eq(MediaAsset::getPath,path));
+        if (asset == null) throw BusinessException.notFound("文件不存在或未登记归属");
+        if (!CurrentUser.requireId().equals(asset.getUserId())) throw BusinessException.forbidden("不能删除其他账号的文件");
+        if (referenced(path)) throw BusinessException.conflict("文件仍被内容引用，请先移除引用");
+        delete(path); mediaMapper.deleteById(asset.getId());
+    }
+
+    public void deleteAfterCommit(List<String> paths, Long owner) {
+        Runnable cleanup = () -> {
+            for (String path : paths) {
+                try {
+                    MediaAsset asset = mediaMapper.selectOne(Wrappers.<MediaAsset>lambdaQuery().eq(MediaAsset::getPath,path));
+                    if (asset != null && owner.equals(asset.getUserId()) && !referenced(path)) {
+                        delete(path); mediaMapper.deleteById(asset.getId());
+                    }
+                } catch (RuntimeException e) { log.warn("延后清理文件失败: {}", path, e); }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { cleanupTransaction.executeWithoutResult(status -> cleanup.run()); }
+            });
+        } else cleanup.run();
     }
 
     /**

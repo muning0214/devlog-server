@@ -32,6 +32,22 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<Result<Void>> handleMissingResource() {
+        return ResponseEntity.status(404).body(Result.error(404, "资源不存在"));
+    }
+
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public ResponseEntity<Result<Void>> handleDuplicate(org.springframework.dao.DuplicateKeyException e) {
+        return ResponseEntity.status(409).body(Result.error(409,"该名称或链接标识已存在，请修改后重试"));
+    }
+
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+        org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+        org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public ResponseEntity<Result<Void>> handleMalformed(Exception e) {
+        return ResponseEntity.badRequest().body(Result.error(400,"请求参数格式不正确"));
+    }
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Result<Void>> handleBusiness(BusinessException e, HttpServletRequest request) {

@@ -2,6 +2,8 @@ package com.devlog.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
 
 import java.util.List;
 
@@ -30,7 +32,11 @@ public record ArticleSaveDTO(
 
         List<String> tags,
 
-        List<AttachmentInput> attachments,
+        @Valid List<AttachmentInput> attachments,
+
+        @Positive Long categoryId,
+
+        Boolean allowComments,
 
         /** draft / published；为空时新建默认 draft，更新时保持原状态 */
         String status,

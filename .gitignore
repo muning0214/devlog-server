@@ -31,3 +31,6 @@ application-local.properties
 # ---- 操作系统 ----
 .DS_Store
 Thumbs.db
+
+# Local verification output
+.artifacts/

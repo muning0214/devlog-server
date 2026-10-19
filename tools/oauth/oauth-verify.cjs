@@ -46,7 +46,7 @@ function runSql(sql) {
   fs.writeFileSync(tmp, sql, 'utf8')
   const out = execSync(`"${MYSQL}" -uroot -N --default-character-set=utf8mb4 < "${tmp}"`, {
     encoding: 'utf8',
-    env: { ...process.env, MYSQL_PWD: process.env.MYSQL_PWD || '' },
+    env: { ...process.env, MYSQL_PWD: process.env.MYSQL_PWD || process.env.DB_PASSWORD },
   })
   fs.rmSync(tmp, { force: true })
   return out.trim()

@@ -37,6 +37,13 @@ public class SiteSettings {
 
     private String github;
 
+    private String heroTitle;
+    private String heroSubtitle;
+    private String heroImage;
+    private String announcement;
+    private String footerText;
+    private String icp;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

@@ -17,6 +17,7 @@ import com.devlog.mapper.ArticleAttachmentMapper;
 import com.devlog.mapper.ArticleMapper;
 import com.devlog.mapper.ArticleTagMapper;
 import com.devlog.mapper.TagMapper;
+import com.devlog.mapper.CategoryMapper;
 import com.devlog.vo.NeighboursVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,6 +68,24 @@ public class ArticleService {
     private final TagService tagService;
     private final StorageService storageService;
     private final DevLogProperties properties;
+    private final CategoryMapper categoryMapper;
+
+    private void validateCategory(Long id) {
+        if (id != null && categoryMapper.selectById(id) == null) {
+            throw BusinessException.badRequest("所选分类不存在");
+        }
+    }
+
+    private void validateAssets(ArticleSaveDTO dto, Long authorId, Article existing) {
+        storageService.validateReference(dto.coverPath(), authorId, existing == null ? null : existing.getCoverPath());
+        if (dto.attachments() != null) {
+            for (var attachment : dto.attachments()) {
+                String previous = existing == null ? null : existing.getAttachments().stream()
+                    .map(Article.Attachment::path).filter(attachment.path()::equals).findFirst().orElse(null);
+                storageService.validateReference(attachment.path(), authorId, previous);
+            }
+        }
+    }
 
     // ------------------------------------------------------------------
     // 查询
@@ -149,6 +168,8 @@ public class ArticleService {
 
     @Transactional(rollbackFor = Exception.class)
     public Article create(Long authorId, ArticleSaveDTO dto) {
+        validateCategory(dto.categoryId());
+        validateAssets(dto, authorId, null);
         String status = normalizeStatus(dto.status(), STATUS_DRAFT);
 
         Article article = new Article();
@@ -158,6 +179,8 @@ public class ArticleService {
         article.setSummary(resolveSummary(dto.summary(), dto.content()));
         article.setContent(dto.content());
         article.setCoverPath(trimToNull(dto.coverPath()));
+        article.setCategoryId(dto.categoryId());
+        article.setAllowComments(!Boolean.FALSE.equals(dto.allowComments()));
         article.setStatus(status);
         article.setFeatured(Boolean.TRUE.equals(dto.featured()));
         article.setViews(0);
@@ -174,6 +197,9 @@ public class ArticleService {
     @Transactional(rollbackFor = Exception.class)
     public Article update(Long id, Long authorId, ArticleSaveDTO dto) {
         Article existing = requireOwned(id, authorId);
+        enrich(List.of(existing));
+        validateCategory(dto.categoryId());
+        validateAssets(dto, authorId, existing);
 
         Article patch = new Article();
         patch.setId(existing.getId());
@@ -181,7 +207,8 @@ public class ArticleService {
         patch.setSlug(uniqueSlug(dto.slug(), dto.title(), existing.getId()));
         patch.setSummary(resolveSummary(dto.summary(), dto.content()));
         patch.setContent(dto.content());
-        patch.setCoverPath(trimToNull(dto.coverPath()));
+        patch.setCoverPath(dto.coverPath() == null ? null : dto.coverPath().trim());
+        patch.setAllowComments(dto.allowComments());
         patch.setReadingMinutes(TextUtils.estimateReadingMinutes(dto.content()));
 
         String status = dto.status() == null || dto.status().isBlank()
@@ -197,6 +224,9 @@ public class ArticleService {
         }
 
         articleMapper.updateById(patch);
+        // 编辑接口使用完整表单；分类 null 明确表示取消分类。
+        articleMapper.update(null, Wrappers.<Article>lambdaUpdate().eq(Article::getId,id)
+            .set(Article::getCategoryId,dto.categoryId()));
         replaceTags(existing.getId(), dto.tags(), authorId);
         replaceAttachments(existing.getId(), dto.attachments());
         return detailForAuthor(existing.getId(), authorId);
@@ -211,6 +241,7 @@ public class ArticleService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id, Long authorId) {
         Article article = requireOwned(id, authorId);
+        enrich(List.of(article));
         List<String> assets = collectAssetPaths(article);
 
         attachmentMapper.delete(Wrappers.<ArticleAttachment>lambdaQuery()
@@ -226,7 +257,7 @@ public class ArticleService {
         articleMapper.updateById(slugPatch);
         articleMapper.deleteById(id);
 
-        storageService.deleteAll(assets);
+        storageService.deleteAfterCommit(assets, authorId);
         log.info("文章已删除: id={}, 同时清理文件 {} 个", id, assets.size());
     }
 
