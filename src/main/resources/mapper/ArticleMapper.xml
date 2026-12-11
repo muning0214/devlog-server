@@ -59,7 +59,7 @@
         <if test="q.category != null and q.category != ''">
             AND EXISTS (SELECT 1 FROM categories c WHERE c.id=a.category_id AND c.slug=#{q.category})
         </if>
-        ORDER BY a.featured DESC, COALESCE(a.published_at, a.created_at) DESC, a.id DESC
+        ORDER BY a.featured DESC, a.sort_at DESC, a.id DESC
     </select>
 
     <select id="selectDetailBySlug" resultType="com.devlog.entity.Article">
@@ -83,10 +83,8 @@
         FROM articles
         WHERE deleted = 0
         AND status = 'published'
-        AND published_at IS NOT NULL
-        AND published_at &lt; #{anchor}
-        AND id != #{selfId}
-        ORDER BY published_at DESC
+        AND (sort_at &lt; #{anchor} OR (sort_at = #{anchor} AND id &lt; #{selfId}))
+        ORDER BY sort_at DESC, id DESC
         LIMIT 1
     </select>
 
@@ -95,10 +93,8 @@
         FROM articles
         WHERE deleted = 0
         AND status = 'published'
-        AND published_at IS NOT NULL
-        AND published_at &gt; #{anchor}
-        AND id != #{selfId}
-        ORDER BY published_at ASC
+        AND (sort_at &gt; #{anchor} OR (sort_at = #{anchor} AND id &gt; #{selfId}))
+        ORDER BY sort_at ASC, id ASC
         LIMIT 1
     </select>
 
@@ -118,7 +114,7 @@
         AND a.status = 'published'
         AND a.id != #{selfId}
         AND t.slug = #{tagSlug}
-        ORDER BY a.published_at DESC
+        ORDER BY a.sort_at DESC, a.id DESC
         LIMIT #{limit}
     </select>
 

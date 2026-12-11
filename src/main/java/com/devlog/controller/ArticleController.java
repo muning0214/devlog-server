@@ -4,7 +4,7 @@ import com.devlog.common.PageResult;
 import com.devlog.common.Result;
 import com.devlog.dto.ArticleQuery;
 import com.devlog.entity.Article;
-import com.devlog.service.ArticleService;
+import com.devlog.service.ArticleReader;
 import com.devlog.vo.NeighboursVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +26,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ArticleController {
 
-    private final ArticleService articleService;
+    private final ArticleReader articleService;
 
     @GetMapping
     public Result<PageResult<Article>> list(ArticleQuery query) {

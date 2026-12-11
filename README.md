@@ -1,5 +1,13 @@
 # blog-backend
 
+最新更新与迁移注意事项见[更新日志](CHANGELOG.md)。
+
+2026-12-11：文章读取、写入与批量组装已分离。启动此版本前，必须先执行
+`database/05_core_blog.sql`，再执行 `database/07_article_timeline.sql`；新安装也适用。
+后者增加 MySQL 生成列和时间线索引，可重复执行，保留文章与账号内容。
+运行 `mvn test` 验证读取权限；提供 `DBTEST_URL`、`DBTEST_USER`、`DBTEST_PASSWORD`
+时还会执行 MySQL 时间线测试，仅使用连接级临时表。
+
 Spring Boot 3.2、Java 17、MyBatis-Plus 3.5、MySQL 8。提供文章创作、分类、归档、评论审核、友链、生活动态、站点设置、上传与身份认证。
 
 更新日期：2026-10-19。数据库脚本与部署配置现随本仓库发布：[数据库](database/README.md)、[部署示例](deploy/nginx.conf.example)、[验收记录](docs/验收记录.md)、[仓库与验证](docs/仓库与验证.md)。

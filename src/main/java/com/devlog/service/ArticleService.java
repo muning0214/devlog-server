@@ -12,13 +12,10 @@ import com.devlog.dto.ArticleSaveDTO;
 import com.devlog.entity.Article;
 import com.devlog.entity.ArticleAttachment;
 import com.devlog.entity.ArticleTag;
-import com.devlog.entity.Tag;
 import com.devlog.mapper.ArticleAttachmentMapper;
 import com.devlog.mapper.ArticleMapper;
 import com.devlog.mapper.ArticleTagMapper;
-import com.devlog.mapper.TagMapper;
 import com.devlog.mapper.CategoryMapper;
-import com.devlog.vo.NeighboursVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -28,10 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -64,7 +59,7 @@ public class ArticleService {
     private final ArticleMapper articleMapper;
     private final ArticleTagMapper articleTagMapper;
     private final ArticleAttachmentMapper attachmentMapper;
-    private final TagMapper tagMapper;
+    private final ArticleAssembler articleAssembler;
     private final TagService tagService;
     private final StorageService storageService;
     private final DevLogProperties properties;
@@ -91,12 +86,6 @@ public class ArticleService {
     // 查询
     // ------------------------------------------------------------------
 
-    /** 公开列表：强制只返回已发布，且不接受前端传入的 authorId 与 status */
-    public PageResult<Article> pagePublished(ArticleQuery query) {
-        query.setStatus(STATUS_PUBLISHED);
-        query.setAuthorId(null);
-        return page(query);
-    }
 
     /** 作者列表：只看自己的，可按草稿/已发布筛选 */
     public PageResult<Article> pageForAuthor(Long authorId, ArticleQuery query) {
@@ -112,25 +101,6 @@ public class ArticleService {
         return PageResult.of(rows, result.getTotal(), result.getCurrent(), result.getSize());
     }
 
-    /**
-     * 访客读详情：草稿对访客不可见。
-     *
-     * @param countView 是否计入阅读量。只有真正「打开详情页」那一次才该加；
-     *                  同一篇文章的 related / neighbours 派生请求必须传 false，
-     *                  否则打开一篇文章会把阅读量加好几次。
-     */
-    public Article readPublished(String slug, boolean countView) {
-        Article article = articleMapper.selectDetailBySlug(slug);
-        if (article == null || !STATUS_PUBLISHED.equals(article.getStatus())) {
-            throw BusinessException.notFound("文章不存在或尚未发布");
-        }
-        if (countView) {
-            articleMapper.incrementViews(article.getId());
-            article.setViews((article.getViews() == null ? 0 : article.getViews()) + 1);
-        }
-        enrich(List.of(article));
-        return article;
-    }
 
     /** 作者读自己的文章（含草稿），需要归属校验 */
     public Article getEditable(Long id, Long authorId) {
@@ -139,28 +109,6 @@ public class ArticleService {
         return article;
     }
 
-    public List<Article> related(Article article, int limit) {
-        if (article.getTags() == null || article.getTags().isEmpty()) {
-            return List.of();
-        }
-        int safeLimit = Math.max(1, Math.min(limit, 10));
-        List<Article> rows = articleMapper.selectRelated(
-                article.getId(), article.getTags().get(0), safeLimit);
-        enrich(rows);
-        return rows;
-    }
-
-    public NeighboursVO neighbours(Article article) {
-        LocalDateTime anchor = article.getPublishedAt() != null
-                ? article.getPublishedAt()
-                : article.getCreatedAt();
-        if (anchor == null) {
-            return new NeighboursVO(null, null);
-        }
-        return new NeighboursVO(
-                articleMapper.selectPrevNeighbour(anchor, article.getId()),
-                articleMapper.selectNextNeighbour(anchor, article.getId()));
-    }
 
     // ------------------------------------------------------------------
     // 写入
@@ -367,55 +315,8 @@ public class ArticleService {
         }
     }
 
-    /** 给整页文章补上标签与附件，两次批量查询覆盖全部行，没有 N+1 */
     private void enrich(List<Article> articles) {
-        if (articles == null || articles.isEmpty()) {
-            return;
-        }
-        List<Long> ids = articles.stream()
-                .map(Article::getId)
-                .filter(Objects::nonNull)
-                .toList();
-        if (ids.isEmpty()) {
-            return;
-        }
-
-        List<ArticleTag> links = articleTagMapper.selectList(
-                Wrappers.<ArticleTag>lambdaQuery().in(ArticleTag::getArticleId, ids));
-        Map<Long, List<Long>> tagIdsByArticle = new HashMap<>();
-        Set<Long> allTagIds = new LinkedHashSet<>();
-        for (ArticleTag link : links) {
-            tagIdsByArticle.computeIfAbsent(link.getArticleId(), k -> new ArrayList<>()).add(link.getTagId());
-            allTagIds.add(link.getTagId());
-        }
-
-        Map<Long, String> slugByTagId = new HashMap<>();
-        if (!allTagIds.isEmpty()) {
-            for (Tag tag : tagMapper.selectBatchIds(allTagIds)) {
-                slugByTagId.put(tag.getId(), tag.getSlug());
-            }
-        }
-
-        List<ArticleAttachment> attachments = attachmentMapper.selectList(
-                Wrappers.<ArticleAttachment>lambdaQuery()
-                        .in(ArticleAttachment::getArticleId, ids)
-                        .orderByAsc(ArticleAttachment::getSort)
-                        .orderByAsc(ArticleAttachment::getId));
-        Map<Long, List<Article.Attachment>> attachmentsByArticle = new HashMap<>();
-        for (ArticleAttachment row : attachments) {
-            attachmentsByArticle
-                    .computeIfAbsent(row.getArticleId(), k -> new ArrayList<>())
-                    .add(new Article.Attachment(row.getName(), row.getPath(), row.getSizeBytes(), row.getMime()));
-        }
-
-        for (Article article : articles) {
-            List<Long> tagIds = tagIdsByArticle.getOrDefault(article.getId(), List.of());
-            article.setTags(tagIds.stream()
-                    .map(slugByTagId::get)
-                    .filter(Objects::nonNull)
-                    .toList());
-            article.setAttachments(attachmentsByArticle.getOrDefault(article.getId(), List.of()));
-        }
+        articleAssembler.enrich(articles);
     }
 
     /** 封面 + 附件 + 正文里引用到的 /uploads 路径 */

@@ -28,6 +28,8 @@ try {
   const before = snapshot();
   const migration = fs.readFileSync(path.join(root, 'blog-backend/database/05_core_blog.sql'), 'utf8');
   sql(migration); sql(migration);
+  const timeline = fs.readFileSync(path.join(root, 'blog-backend/database/07_article_timeline.sql'), 'utf8');
+  sql(timeline); sql(timeline);
   if (snapshot() !== before) throw new Error('Legacy content changed during migration');
   const mapping = spawnSync(process.execPath, [path.join(root,'blog-backend/database/tools/check-entity-mapping.cjs')], {encoding:'utf8',env:{...process.env,DB_NAME:database,DB_PASSWORD:password,MYSQL_BIN:mysql}});
   if (mapping.status !== 0) throw new Error(mapping.stdout + mapping.stderr);
@@ -35,6 +37,7 @@ try {
   const fresh = database + '_fresh';
   sql(fs.readFileSync(path.join(root, 'blog-backend/database/01_schema.sql'),'utf8').replaceAll('`blog_db`','`'+fresh+'`'),null);
   sql(migration,fresh);
+  sql(timeline,fresh);
   fs.mkdirSync(path.join(root, '.artifacts'), { recursive: true });
   fs.writeFileSync(path.join(root, '.artifacts/database.json'), JSON.stringify({ database }, null, 2));
   console.log(JSON.stringify({ database, migrationRuns: 2, legacyDataPreserved: true, freshInstall: 'passed', entityMapping: 'passed', tables: sql('SHOW TABLES;').split(/\r?\n/) }, null, 2));

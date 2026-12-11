@@ -33,6 +33,19 @@ public class ArticleQuery {
 
     private Integer size;
 
+    /** Copy the allowed public filters; never trust status or authorId from HTTP. */
+    public ArticleQuery forPublic() {
+        ArticleQuery scoped = new ArticleQuery();
+        scoped.setKeyword(keyword == null ? null : keyword.trim());
+        scoped.setTag(tag);
+        scoped.setCategory(category);
+        scoped.setFeaturedOnly(featuredOnly);
+        scoped.setPage(pageOrDefault());
+        scoped.setSize(sizeOrDefault());
+        scoped.setStatus("published");
+        return scoped;
+    }
+
     public int pageOrDefault() {
         return page == null || page < 1 ? 1 : page;
     }

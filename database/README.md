@@ -10,6 +10,7 @@ MySQL 8.0.16+ 数据模型，12 张业务表与 1 张迁移记录表。完整关
 | 04_oauth.sql | 早期当前项目补充第三方登录表与字段 |
 | 05_core_blog.sql | 核心博客增量迁移，可重复执行；不含 USE，须明确选择目标库 |
 | 06_core_seed.sql | 新安装可选分类与首屏文案，已有站点不需要执行 |
+| 07_article_timeline.sql | 时间线生成列与索引，可重复执行；新版文章查询必须执行 |
 | tools/check-entity-mapping.cjs | 真实表列与 Java 持久字段双向比对，排除迁移元数据表 |
 
 ## 执行方式
@@ -22,6 +23,7 @@ SOURCE blog-backend/database/02_seed.sql;
 USE blog_db;
 SOURCE blog-backend/database/05_core_blog.sql;
 SOURCE blog-backend/database/06_core_seed.sql;
+SOURCE blog-backend/database/07_article_timeline.sql;
 ```
 
 **已有当前项目数据库**：先备份数据库和上传目录。数据库已具备第三方身份表时，只执行：
@@ -29,6 +31,7 @@ SOURCE blog-backend/database/06_core_seed.sql;
 ```sql
 USE blog_db;
 SOURCE blog-backend/database/05_core_blog.sql;
+SOURCE blog-backend/database/07_article_timeline.sql;
 ```
 
 路径以实际部署为准。迁移新增分类、评论、友链、动态、媒体资源表以及文章/站点字段。已有账号、文章正文、标签关联不重置；仅将新用户的列默认角色改为 READER，不影响旧角色。删除分类后文章保留，分类外键设置为 NULL。
