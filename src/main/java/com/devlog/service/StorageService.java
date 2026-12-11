@@ -23,6 +23,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -75,6 +78,7 @@ public class StorageService {
     private final MediaAssetMapper mediaMapper;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate cleanupTransaction;
+    private final TransactionTemplate imageTransaction;
 
     public StorageService(DevLogProperties properties, MediaAssetMapper mediaMapper, JdbcTemplate jdbc, PlatformTransactionManager transactionManager) throws IOException {
         this.properties = properties;
@@ -82,6 +86,9 @@ public class StorageService {
         this.jdbc = jdbc;
         this.cleanupTransaction = new TransactionTemplate(transactionManager);
         this.cleanupTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.imageTransaction = new TransactionTemplate(transactionManager);
+        // Commit before returning the upload response, so a failed commit also removes the disk copy.
+        this.imageTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.root = Paths.get(properties.upload().dirOrDefault()).toAbsolutePath().normalize();
         Files.createDirectories(root);
         log.info("上传目录已就绪: {}", root);
@@ -122,6 +129,7 @@ public class StorageService {
             }
         }
 
+        Long userId = CurrentUser.requireId();
         String storedName = UUID.randomUUID().toString().replace("-", "") + (extension.isEmpty() ? "" : "." + extension);
         String relative = folder + "/" + storedName;
 
@@ -138,19 +146,44 @@ public class StorageService {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
+            try { Files.deleteIfExists(target); } catch (IOException ignored) {}
             log.error("文件写入失败: {}", target, e);
             throw new BusinessException(500, "文件保存失败，请稍后重试");
         }
 
         MediaAsset asset = new MediaAsset();
-        asset.setUserId(CurrentUser.requireId()); asset.setPath(relative); asset.setOriginalName(originalName);
+        asset.setUserId(userId); asset.setPath(relative); asset.setOriginalName(originalName);
         asset.setSizeBytes(file.getSize()); asset.setMime(contentType.length() > 120 ? "application/octet-stream" : contentType);
-        try { mediaMapper.insert(asset); }
+        try {
+            if (imageFolder) {
+                byte[] bytes = Files.readAllBytes(target);
+                String sha256 = sha256(bytes);
+                imageTransaction.executeWithoutResult(status -> {
+                    mediaMapper.insert(asset);
+                    jdbc.update("INSERT INTO media_asset_backups (asset_id,sha256,data) VALUES (?,?,?)",
+                            asset.getId(), sha256, bytes);
+                });
+            } else {
+                mediaMapper.insert(asset);
+            }
+        }
+        catch (IOException e) {
+            try { Files.deleteIfExists(target); } catch (IOException ignored) {}
+            throw new BusinessException(500, "图片备份失败，请稍后重试");
+        }
         catch (RuntimeException e) {
             try { Files.deleteIfExists(target); } catch (IOException ignored) {}
             throw e;
         }
         return new UploadVO(originalName, relative, publicUrl(relative), file.getSize(), asset.getMime());
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
     }
 
     public void validateReference(String path, Long userId, String previous) {

@@ -1,6 +1,6 @@
 # 数据库设计与迁移
 
-MySQL 8.0.16+ 数据模型，12 张业务表与 1 张迁移记录表。完整关系图及接口说明见 [核心博客重构说明](../docs/核心博客重构说明.md)。
+MySQL 8.0.16+ 数据模型，13 张业务表与 1 张迁移记录表。图片原始字节独立备份，不影响媒体元数据查询。完整关系图及接口说明见 [核心博客重构说明](../docs/核心博客重构说明.md)。
 
 | 文件 | 作用 |
 | --- | --- |
@@ -11,6 +11,7 @@ MySQL 8.0.16+ 数据模型，12 张业务表与 1 张迁移记录表。完整关
 | 05_core_blog.sql | 核心博客增量迁移，可重复执行；不含 USE，须明确选择目标库 |
 | 06_core_seed.sql | 新安装可选分类与首屏文案，已有站点不需要执行 |
 | 07_article_timeline.sql | 时间线生成列与索引，可重复执行；新版文章查询必须执行 |
+| 08_media_backups.sql | 图片原始字节与 SHA-256 备份，可重复执行；新版图片上传必须执行 |
 | tools/check-entity-mapping.cjs | 真实表列与 Java 持久字段双向比对，排除迁移元数据表 |
 
 ## 执行方式
@@ -24,6 +25,7 @@ USE blog_db;
 SOURCE blog-backend/database/05_core_blog.sql;
 SOURCE blog-backend/database/06_core_seed.sql;
 SOURCE blog-backend/database/07_article_timeline.sql;
+SOURCE blog-backend/database/08_media_backups.sql;
 ```
 
 **已有当前项目数据库**：先备份数据库和上传目录。数据库已具备第三方身份表时，只执行：
@@ -32,6 +34,7 @@ SOURCE blog-backend/database/07_article_timeline.sql;
 USE blog_db;
 SOURCE blog-backend/database/05_core_blog.sql;
 SOURCE blog-backend/database/07_article_timeline.sql;
+SOURCE blog-backend/database/08_media_backups.sql;
 ```
 
 路径以实际部署为准。迁移新增分类、评论、友链、动态、媒体资源表以及文章/站点字段。已有账号、文章正文、标签关联不重置；仅将新用户的列默认角色改为 READER，不影响旧角色。删除分类后文章保留，分类外键设置为 NULL。
@@ -53,8 +56,13 @@ MySQL DDL 隐式提交，不能依靠事务自动回滚整个迁移。需要回�
 | friend_links | visible + sort + id 展示索引 |
 | moments | 用户外键；published + created_at + id 索引 |
 | media_assets | path 唯一；可空 user_id 保守处理历史归属 |
+| media_asset_backups | asset_id 主键及媒体外键；精确 BLOB 字节、SHA-256；删除媒体时级联清除 |
 | site_settings | 保留配置，增加首屏、公告、页脚、备案字段 |
 | schema_migrations | 迁移版本唯一 |
+
+图片仍通过公开 `/uploads/**` 从磁盘提供，数据库 BLOB 用于原图存档和恢复，不随文章查询返回。
+升级只建表，不从失效外链臆造原图，也不自动填充历史资源；有原始文件时再导入或补备份。
+数据库备份要带二进制数据（例如 `mysqldump --hex-blob`），并继续备份整个上传目录。
 
 ## 验证
 
