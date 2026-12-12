@@ -12,6 +12,7 @@ MySQL 8.0.16+ 数据模型，13 张业务表与 1 张迁移记录表。图片原
 | 06_core_seed.sql | 新安装可选分类与首屏文案，已有站点不需要执行 |
 | 07_article_timeline.sql | 时间线生成列与索引，可重复执行；新版文章查询必须执行 |
 | 08_media_backups.sql | 图片原始字节与 SHA-256 备份，可重复执行；新版图片上传必须执行 |
+| 09_creative_cards.sql | 作者私有灵感与创作航线，可重复执行，不添加演示卡片 |
 | tools/check-entity-mapping.cjs | 真实表列与 Java 持久字段双向比对，排除迁移元数据表 |
 
 ## 执行方式
@@ -26,6 +27,7 @@ SOURCE blog-backend/database/05_core_blog.sql;
 SOURCE blog-backend/database/06_core_seed.sql;
 SOURCE blog-backend/database/07_article_timeline.sql;
 SOURCE blog-backend/database/08_media_backups.sql;
+SOURCE blog-backend/database/09_creative_cards.sql;
 ```
 
 **已有当前项目数据库**：先备份数据库和上传目录。数据库已具备第三方身份表时，只执行：
@@ -35,6 +37,7 @@ USE blog_db;
 SOURCE blog-backend/database/05_core_blog.sql;
 SOURCE blog-backend/database/07_article_timeline.sql;
 SOURCE blog-backend/database/08_media_backups.sql;
+SOURCE blog-backend/database/09_creative_cards.sql;
 ```
 
 路径以实际部署为准。迁移新增分类、评论、友链、动态、媒体资源表以及文章/站点字段。已有账号、文章正文、标签关联不重置；仅将新用户的列默认角色改为 READER，不影响旧角色。删除分类后文章保留，分类外键设置为 NULL。
@@ -58,6 +61,7 @@ MySQL DDL 隐式提交，不能依靠事务自动回滚整个迁移。需要回�
 | media_assets | path 唯一；可空 user_id 保守处理历史归属 |
 | media_asset_backups | asset_id 主键及媒体外键；精确 BLOB 字节、SHA-256；删除媒体时级联清除 |
 | site_settings | 保留配置，增加首屏、公告、页脚、备案字段 |
+| creative_cards | 用户外键；可空文章外键；作者 + 更新时间/阶段索引；四阶段 CHECK |
 | schema_migrations | 迁移版本唯一 |
 
 图片仍通过公开 `/uploads/**` 从磁盘提供，数据库 BLOB 用于原图存档和恢复，不随文章查询返回。

@@ -60,5 +60,19 @@ Controller 负责请求参数与响应，Service 负责权限与业务，Mapper/
 - 上传登记 media_assets；图片同时保存磁盘文件、原始字节 BLOB 与 SHA-256，元数据和 BLOB 同事务提交。
 - 图片入库失败会回滚并移除刚写的磁盘文件；普通附件仍使用原磁盘与元数据流程。
 - 删除检查归属和引用，删除文章后在事务提交成功后独立事务清理无引用资源；资源删除时级联清除对应图片备份。
+- 创作卡片通过 `/api/author/creative-cards` 读取和维护，仅对当前作者本人可见；新增功能前先执行 `database/09_creative_cards.sql`。
+
+## 创作航线接口
+
+`GET /api/author/creative-cards` 的 `data` 是按最近更新时间倒序排列的卡片数组，每个作者最多保留 200 张。
+`POST /api/author/creative-cards` 新建，`PUT /api/author/creative-cards/{id}` 全量更新，`DELETE` 同一路径移除。
+写入字段为 `title`（必填，最多 160 字）、`note`（最多 4000 字）、`stage`（必填，`question / experiment / writing / revisit`）、
+可空 `article_id` 和 `review_at`（`yyyy-MM-dd HH:mm:ss`）。不传后两项即清除关联/回访日期；不接受客户端指定作者。
+关联文章必须属于当前作者且未删除；返回的 `article_title / article_slug / article_status` 用于跳转，已删除关联不再显示这些资料。
+所有调用均要求 AUTHOR / ADMIN；卡片 ID 不属于当前作者时返回 404。
+
+接口回归使用 Node 22 执行 `node tools/creative-cards-check.cjs`。从环境读取 `DEVLOG_API_URL`
+（默认 `http://127.0.0.1:18180/api`）、`DEVLOG_ADMIN_EMAIL`、`DEVLOG_ADMIN_PASSWORD`，不内置或打印凭据。
+检查只操作本次随机 `__creative_check_` 前缀标记的临时卡片，并在 finally 清理；会读取现有本人文章验证关联，不读取公开详情、不改动文章。
 
 新增接口清单、表关系与兼容性说明见 [核心博客重构说明](docs/核心博客重构说明.md)。本地文件存储和 OAuth state 内存存储面向单实例；多实例部署需共享文件存储和 state 存储。
